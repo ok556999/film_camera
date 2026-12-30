@@ -357,8 +357,8 @@ img, canvas, svg { display: block; }
   touch-action: none;
   overscroll-behavior: none;
 }
-.save-stage .print { height: min(392px, 46dvh); }
-.save-stage .plain { height: min(392px, 46dvh); }
+.save-stage .print { height: min(392px, 46dvh); overflow: hidden; }
+.save-stage .plain { height: min(392px, 46dvh); overflow: hidden; }
 .gest { padding: 2px 20px 8px; text-align: center; font-size: 12.5px; line-height: 1.45; color: var(--chip); }
 .draw-layer, .text-layer {
   position: absolute;
@@ -373,13 +373,17 @@ img, canvas, svg { display: block; }
   left: 50%;
   top: 88%;
   transform: translate(-50%, -50%);
-  max-width: 84%;
+  width: max-content;
+  max-width: none;
   text-align: center;
   font-size: 19px;
   font-weight: 500;
   letter-spacing: .08em;
+  line-height: 1.2;
   pointer-events: none;
-  word-break: break-word;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;

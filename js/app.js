@@ -927,15 +927,22 @@ async function composeExportCanvas() {
   ctx.drawImage(strokeLayer, 0, 0);
 
   if (state.text) {
+    if (document.fonts?.ready) await document.fonts.ready;
     ctx.save();
     ctx.fillStyle = state.color;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const host = app.querySelector(".print") || app.querySelector(".plain");
     const previewW = host?.getBoundingClientRect().width || 240;
-    const fontSize = Math.max(8, Math.round(state.textSize * (canvas.width / previewW)));
+    const fontSize = Math.max(8, state.textSize * (canvas.width / previewW));
     ctx.font = `500 ${fontSize}px "Noto Sans TC", "Noto Sans CJK TC", sans-serif`;
-    ctx.fillText(state.text, canvas.width * state.textX, canvas.height * state.textY, canvas.width * 0.84);
+    ctx.letterSpacing = `${fontSize * 0.08}px`;
+    const lines = String(state.text).split(/\r?\n/);
+    const lineHeight = fontSize * 1.2;
+    const startY = canvas.height * state.textY - ((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(line, canvas.width * state.textX, startY + i * lineHeight);
+    });
     ctx.restore();
   }
   return canvas;
