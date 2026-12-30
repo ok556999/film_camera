@@ -42,6 +42,9 @@ const state = {
   width: 6,
   text: "",
   textDraft: "",
+  textX: 0.5,
+  textY: 0.88,
+  textSize: 19,
   strokes: [],
   currentStroke: null,
   zoom: 1,
@@ -188,6 +191,9 @@ function capturePhoto(video) {
   state.resolvedStyle = null;
   state.tool = null;
   state.text = "";
+  state.textX = 0.5;
+  state.textY = 0.88;
+  state.textSize = 19;
   state.strokes = [];
   state.zoom = 1;
   state.panX = 0;
@@ -562,15 +568,70 @@ function pointerPos(e, el) {
   return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, cx: e.clientX, cy: e.clientY };
 }
 
+function clampText() {
+  state.textX = Math.min(0.95, Math.max(0.05, state.textX));
+  state.textY = Math.min(0.95, Math.max(0.05, state.textY));
+  state.textSize = Math.min(64, Math.max(10, state.textSize));
+}
+
+function applyTextStyle() {
+  const cap = app.querySelector(".cap-txt");
+  if (!cap) return;
+  clampText();
+  cap.textContent = state.text;
+  cap.style.color = state.color;
+  cap.style.left = `${state.textX * 100}%`;
+  cap.style.top = `${state.textY * 100}%`;
+  cap.style.fontSize = `${state.textSize}px`;
+  cap.classList.toggle("has-text", Boolean(state.text));
+}
+
+function hitText(e) {
+  const cap = app.querySelector(".cap-txt");
+  if (!cap || !state.text) return false;
+  if (e.target === cap || cap.contains(e.target)) return true;
+  const r = cap.getBoundingClientRect();
+  return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+}
+
 function bindSaveGestures() {
   const host = app.querySelector(".print") || app.querySelector(".plain");
   const win = app.querySelector(".win") || app.querySelector(".plain");
   if (!host) return;
+  let owner = null;
+
+  const stopPage = (e) => {
+    if (e.cancelable) e.preventDefault();
+  };
+
+  const beginPhotoPinch = () => {
+    const pts = [...pointers.values()];
+    const dx = pts[0].x - pts[1].x;
+    const dy = pts[0].y - pts[1].y;
+    pinchStart = {
+      dist: Math.hypot(dx, dy),
+      zoom: state.zoom,
+      panX: state.panX,
+      panY: state.panY,
+      mx: (pts[0].x + pts[1].x) / 2,
+      my: (pts[0].y + pts[1].y) / 2,
+    };
+  };
+
+  const beginTextPinch = () => {
+    const pts = [...pointers.values()];
+    pinchStart = {
+      dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+      size: state.textSize,
+    };
+  };
 
   const onDown = (e) => {
+    stopPage(e);
     host.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (state.tool === "brush" || state.tool === "eraser") {
+      owner = "draw";
       const p = pointerPos(e, host);
       state.currentStroke = {
         color: state.color,
@@ -581,33 +642,48 @@ function bindSaveGestures() {
       paintStrokes();
       return;
     }
-    if (state.frameId !== "none" && pointers.size === 2) {
-      const pts = [...pointers.values()];
-      const dx = pts[0].x - pts[1].x;
-      const dy = pts[0].y - pts[1].y;
-      pinchStart = {
-        dist: Math.hypot(dx, dy),
-        zoom: state.zoom,
-        panX: state.panX,
-        panY: state.panY,
-        mx: (pts[0].x + pts[1].x) / 2,
-        my: (pts[0].y + pts[1].y) / 2,
-      };
+    if (!owner) owner = hitText(e) ? "text" : "photo";
+    if (owner === "text") {
+      if (pointers.size === 1) pinchStart = { last: { x: e.clientX, y: e.clientY } };
+      if (pointers.size === 2) beginTextPinch();
+      return;
     }
+    if (state.frameId !== "none" && pointers.size === 2) beginPhotoPinch();
+    else if (pointers.size === 1) pinchStart = { last: { x: e.clientX, y: e.clientY } };
   };
+
   const onMove = (e) => {
     if (!pointers.has(e.pointerId) && !state.currentStroke) return;
+    stopPage(e);
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (state.currentStroke) {
+    if (owner === "draw" && state.currentStroke) {
       const p = pointerPos(e, host);
       state.currentStroke.points.push({ x: p.x, y: p.y });
       paintStrokes();
       return;
     }
-    if (state.frameId === "none") return;
+    if (owner === "text") {
+      const hostRect = host.getBoundingClientRect();
+      if (pointers.size === 2) {
+        if (!pinchStart?.size) beginTextPinch();
+        const pts = [...pointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        state.textSize = pinchStart.size * (dist / Math.max(1, pinchStart.dist));
+        applyTextStyle();
+      } else if (pointers.size === 1) {
+        const last = pinchStart?.last || { x: e.clientX, y: e.clientY };
+        state.textX += (e.clientX - last.x) / hostRect.width;
+        state.textY += (e.clientY - last.y) / hostRect.height;
+        pinchStart = { last: { x: e.clientX, y: e.clientY } };
+        applyTextStyle();
+      }
+      return;
+    }
+    if (owner !== "photo" || state.frameId === "none") return;
     const photo = processedPhoto(true);
     const rect = win.getBoundingClientRect();
-    if (pointers.size === 2 && pinchStart) {
+    if (pointers.size === 2) {
+      if (!pinchStart?.zoom) beginPhotoPinch();
       const pts = [...pointers.values()];
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       state.zoom = Math.max(1, pinchStart.zoom * (dist / Math.max(1, pinchStart.dist)));
@@ -618,16 +694,15 @@ function bindSaveGestures() {
       clampPan(photo, rect.width, rect.height);
       paintSavePhoto();
     } else if (pointers.size === 1) {
-      const prev = pinchStart?.last || { x: e.clientX, y: e.clientY };
-      if (!pinchStart) pinchStart = { last: { x: e.clientX, y: e.clientY } };
-      const last = pinchStart.last || prev;
+      const last = pinchStart?.last || { x: e.clientX, y: e.clientY };
       state.panX += e.clientX - last.x;
       state.panY += e.clientY - last.y;
-      pinchStart.last = { x: e.clientX, y: e.clientY };
+      pinchStart = { last: { x: e.clientX, y: e.clientY } };
       clampPan(photo, rect.width, rect.height);
       paintSavePhoto();
     }
   };
+
   const onUp = (e) => {
     pointers.delete(e.pointerId);
     if (state.currentStroke) {
@@ -635,14 +710,29 @@ function bindSaveGestures() {
       state.currentStroke = null;
       paintStrokes();
     }
-    if (pointers.size < 2) pinchStart = pointers.size === 1 ? { last: [...pointers.values()][0] } : null;
+    if (pointers.size === 0) {
+      owner = null;
+      pinchStart = null;
+    } else if (pointers.size === 1) {
+      pinchStart = { last: [...pointers.values()][0], size: state.textSize, zoom: state.zoom, panX: state.panX, panY: state.panY };
+    }
   };
-  host.addEventListener("pointerdown", onDown);
-  host.addEventListener("pointermove", onMove);
+
+  host.addEventListener("pointerdown", onDown, { passive: false });
+  host.addEventListener("pointermove", onMove, { passive: false });
   host.addEventListener("pointerup", onUp);
   host.addEventListener("pointercancel", onUp);
+  host.addEventListener("touchstart", stopPage, { passive: false });
+  host.addEventListener("touchmove", stopPage, { passive: false });
   host.addEventListener("wheel", (e) => {
-    if (state.frameId === "none" || state.tool === "brush" || state.tool === "eraser") return;
+    if (state.tool === "brush" || state.tool === "eraser") return;
+    if (hitText(e)) {
+      e.preventDefault();
+      state.textSize += e.deltaY < 0 ? 1.5 : -1.5;
+      applyTextStyle();
+      return;
+    }
+    if (state.frameId === "none") return;
     e.preventDefault();
     const photo = processedPhoto(true);
     const rect = win.getBoundingClientRect();
@@ -671,14 +761,14 @@ function renderSave() {
                   <div class="win"></div>
                   <div class="fr"><img src="${frameSrc(state.frameId, style)}" alt=""></div>
                   <canvas class="draw-layer"></canvas>
-                  <div class="cap-txt" style="color:${state.color}">${escapeHtml(state.text)}</div>
+                  <div class="cap-txt ${state.text ? "has-text" : ""}" style="color:${state.color};left:${state.textX * 100}%;top:${state.textY * 100}%;font-size:${state.textSize}px">${escapeHtml(state.text)}</div>
                 </div>`
               : `<div class="plain ${drawing ? "drawing" : ""}">
                   <canvas class="draw-layer"></canvas>
-                  <div class="cap-txt" style="color:${state.color}">${escapeHtml(state.text)}</div>
+                  <div class="cap-txt ${state.text ? "has-text" : ""}" style="color:${state.color};left:${state.textX * 100}%;top:${state.textY * 100}%;font-size:${state.textSize}px">${escapeHtml(state.text)}</div>
                 </div>`}
           </div>
-          <div class="gest">${framed ? "相框內相片可雙指縮放、拖動；縮小後仍填滿相片窗" : "沒有相框時，相片以原構圖顯示。"}</div>
+          <div class="gest">${framed ? "相框內相片可雙指縮放、拖動；縮小後仍填滿相片窗。文字可拖到任何位置，雙指可改大小。" : "沒有相框時，相片以原構圖顯示。文字可拖到任何位置，雙指可改大小。"}</div>
         </div>
         <div class="side">
           <div class="tools">
@@ -698,7 +788,11 @@ function renderSave() {
                 <div class="inputbar">
                   <input data-text maxlength="40" value="${escapeAttr(state.textDraft || state.text)}" placeholder="輸入文字">
                   <button class="done" data-text-done>完成</button>
-                </div>` : `
+                </div>
+                <div class="orow"><span class="lab">文字大小</span><div class="size-btns">
+                  <button type="button" data-text-smaller aria-label="縮小文字">−</button>
+                  <button type="button" data-text-larger aria-label="放大文字">+</button>
+                </div></div>` : `
                 <div class="orow"><span class="lab">顏色</span><div class="sws">
                   ${COLORS.map((c) => `<button class="${c === state.color ? "on" : ""}" data-color="${c}"><b style="background:${c}"></b></button>`).join("")}
                 </div></div>
@@ -736,18 +830,26 @@ function renderSave() {
     input.oninput = () => {
       state.textDraft = input.value;
       state.text = input.value;
-      const cap = app.querySelector(".cap-txt");
-      if (cap) cap.textContent = state.text;
+      applyTextStyle();
     };
     app.querySelector("[data-text-done]").onclick = () => {
       state.text = input.value;
       state.tool = null;
       renderSave();
     };
+    app.querySelector("[data-text-smaller]").onclick = () => {
+      state.textSize -= 3;
+      applyTextStyle();
+    };
+    app.querySelector("[data-text-larger]").onclick = () => {
+      state.textSize += 3;
+      applyTextStyle();
+    };
   }
   app.querySelector("[data-save]").onclick = saveToAlbum;
   requestAnimationFrame(() => {
     paintSavePhoto();
+    applyTextStyle();
     bindSaveGestures();
   });
 }
@@ -825,14 +927,22 @@ async function composeExportCanvas() {
   ctx.drawImage(strokeLayer, 0, 0);
 
   if (state.text) {
+    if (document.fonts?.ready) await document.fonts.ready;
     ctx.save();
     ctx.fillStyle = state.color;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const fontSize = Math.round(canvas.width * (framed ? 0.055 : 0.06));
+    const host = app.querySelector(".print") || app.querySelector(".plain");
+    const previewW = host?.getBoundingClientRect().width || 240;
+    const fontSize = Math.max(8, state.textSize * (canvas.width / previewW));
     ctx.font = `500 ${fontSize}px "Noto Sans TC", "Noto Sans CJK TC", sans-serif`;
-    const y = framed ? canvas.height * 0.88 : canvas.height * 0.92;
-    ctx.fillText(state.text, canvas.width / 2, y, canvas.width * 0.84);
+    ctx.letterSpacing = `${fontSize * 0.08}px`;
+    const lines = String(state.text).split(/\r?\n/);
+    const lineHeight = fontSize * 1.2;
+    const startY = canvas.height * state.textY - ((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(line, canvas.width * state.textX, startY + i * lineHeight);
+    });
     ctx.restore();
   }
   return canvas;
@@ -901,5 +1011,8 @@ window.__filmSim = {
 
 render();
 window.addEventListener("resize", () => {
-  if (state.screen === "save") paintSavePhoto();
+  if (state.screen === "save") {
+    paintSavePhoto();
+    applyTextStyle();
+  }
 });
