@@ -349,6 +349,14 @@ img, canvas, svg { display: block; }
 .rand { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
 
 /* save */
+.save-stage,
+.save-stage .print,
+.save-stage .plain,
+.save-stage .win,
+.save-stage .cap-txt {
+  touch-action: none;
+  overscroll-behavior: none;
+}
 .save-stage .print { height: min(392px, 46dvh); }
 .save-stage .plain { height: min(392px, 46dvh); }
 .gest { padding: 2px 20px 8px; text-align: center; font-size: 12.5px; line-height: 1.45; color: var(--chip); }
@@ -362,17 +370,33 @@ img, canvas, svg { display: block; }
 .print.drawing .draw-layer, .plain.drawing .draw-layer { pointer-events: auto; }
 .cap-txt {
   position: absolute;
-  left: 8%;
-  right: 8%;
+  left: 50%;
+  top: 88%;
+  transform: translate(-50%, -50%);
+  max-width: 84%;
   text-align: center;
   font-size: 19px;
   font-weight: 500;
   letter-spacing: .08em;
   pointer-events: none;
   word-break: break-word;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  padding: 6px 8px;
+  z-index: 3;
 }
-.print .cap-txt { bottom: 9.5%; }
-.plain .cap-txt { bottom: 6%; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.cap-txt.has-text { pointer-events: auto; }
+.plain .cap-txt { text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.size-btns { display: flex; gap: 8px; }
+.size-btns button {
+  min-width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 20px;
+}
 .tools {
   flex: none;
   margin: 0 16px;
